@@ -50,6 +50,18 @@
           <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
         </router-link>
 
+        <button
+          v-if="user"
+          type="button"
+          :title="t('nav.imageVideoModels')"
+          :aria-label="t('nav.imageVideoModels')"
+          class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white"
+          @click="openImageVideoModels"
+        >
+          <Icon name="grid" size="sm" />
+          <span class="hidden sm:inline">{{ t('nav.imageVideoModels') }}</span>
+        </button>
+
         <a
           v-if="user"
           :href="playgroundUrl"
@@ -278,6 +290,7 @@ import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveRouteMetaKeys } from '@/router/title'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
+import { apiClient } from '@/api'
 
 const router = useRouter()
 const route = useRoute()
@@ -297,6 +310,40 @@ const playgroundUrl = computed(() => {
   const hostname = window.location.hostname
   return import.meta.env.DEV ? `http://${hostname}:8081/` : '/playground/'
 })
+const newApiSsoUrl = computed(() => {
+  if (import.meta.env.DEV) return `http://${window.location.hostname}:3000/sso`
+  return '/video-api/sso'
+})
+const newApiLoginUrl = computed(() => {
+  if (import.meta.env.DEV) return `http://${window.location.hostname}:3000/sign-in`
+  return '/video-api/sign-in'
+})
+
+async function openImageVideoModels() {
+  const popup = window.open(user.value ? newApiSsoUrl.value : newApiLoginUrl.value, '_blank')
+  if (!popup || !user.value) return
+
+  const timeout = window.setTimeout(() => {
+    window.removeEventListener('message', onReady)
+    popup.close()
+  }, 60_000)
+  const onReady = async (event: MessageEvent) => {
+    if (event.origin !== window.location.origin || event.source !== popup) return
+    if (!event.data || event.data.type !== 'new-api-sso-ready') return
+    window.removeEventListener('message', onReady)
+    window.clearTimeout(timeout)
+    try {
+      const response = await apiClient.post('/user/new-api/sso-ticket')
+      const ticket = response.data?.ticket
+      if (typeof ticket !== 'string' || !ticket) throw new Error('Invalid SSO ticket')
+      popup.postMessage({ type: 'sub2api-sso-ticket', ticket }, window.location.origin)
+    } catch {
+      popup.close()
+    }
+  }
+  window.addEventListener('message', onReady)
+}
+
 const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')
 const availableBalance = computed(() => Number(user.value?.balance || 0))
 const frozenBalance = computed(() => Number(user.value?.frozen_balance || 0))
