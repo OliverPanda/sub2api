@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
@@ -13,6 +15,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 
 	"github.com/gin-gonic/gin"
 )
@@ -44,6 +48,40 @@ func NewAuthHandler(cfg *config.Config, authService *service.AuthService, userSe
 		totpService:          totpService,
 		userAttributeService: userAttributeService,
 	}
+}
+
+// CreateNewAPISessionTicket creates a short-lived, single-use identity assertion for New API.
+// POST /api/v1/user/new-api/sso-ticket (authenticated)
+func (h *AuthHandler) CreateNewAPISessionTicket(c *gin.Context) {
+	secret := strings.TrimSpace(h.cfg.NewAPI.SSOSecret)
+	if len(secret) < 32 {
+		response.Error(c, 503, "New API single sign-on is not configured")
+		return
+	}
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok || subject.UserID <= 0 {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	user, err := h.userService.GetByID(c.Request.Context(), subject.UserID)
+	if err != nil || user == nil || !user.IsActive() {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	now := time.Now()
+	claims := jwt.MapClaims{
+		"iss": "sub2api", "aud": "new-api", "sub": fmt.Sprint(user.ID),
+		"name": user.Username, "jti": uuid.NewString(),
+		"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(45 * time.Second).Unix(),
+	}
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
+	if err != nil {
+		response.InternalError(c, "Failed to create single sign-on ticket")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+	response.Success(c, gin.H{"ticket": token})
 }
 
 // RegisterRequest represents the registration request payload

@@ -182,6 +182,7 @@ export default {
     availableChannels: 'Available Channels',
     modelPlaza: 'Model Plaza',
     playground: 'Model Playground',
+    imageVideoModels: 'Image & Video Models',
     subscriptions: 'Subscriptions',
     accounts: 'Accounts',
     upstreamBalances: 'Upstream Balances',

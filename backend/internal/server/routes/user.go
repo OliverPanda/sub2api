@@ -28,6 +28,7 @@ func RegisterUserRoutes(
 		// 用户接口
 		user := authenticated.Group("/user")
 		{
+			user.POST("/new-api/sso-ticket", h.Auth.CreateNewAPISessionTicket)
 			user.GET("/profile", h.User.GetProfile)
 			if h.MCPOAuth != nil {
 				user.GET("/mcp/config", h.MCPOAuth.ConnectionConfig)

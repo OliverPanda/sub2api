@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, RouterLinkStub } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 
 import HomeView from '../HomeView.vue'
 
-const { appStore, authStore } = vi.hoisted(() => ({
+const { appStore, authStore, apiPostMock } = vi.hoisted(() => ({
   appStore: {
     cachedPublicSettings: {} as Record<string, unknown>,
     siteName: 'Fallback site',
@@ -12,6 +12,7 @@ const { appStore, authStore } = vi.hoisted(() => ({
     publicSettingsLoaded: true,
     fetchPublicSettings: vi.fn(),
   },
+  apiPostMock: vi.fn(),
   authStore: {
     isAuthenticated: false,
     isAdmin: false,
@@ -19,6 +20,8 @@ const { appStore, authStore } = vi.hoisted(() => ({
     checkAuth: vi.fn(),
   },
 }))
+
+vi.mock('@/api', () => ({ apiClient: { post: apiPostMock } }))
 
 vi.mock('@/stores', () => ({
   useAppStore: () => appStore,
@@ -72,6 +75,7 @@ describe('HomeView compact mode', () => {
     authStore.isAdmin = false
     authStore.user = null
     authStore.checkAuth.mockClear()
+    apiPostMock.mockReset()
     appStore.fetchPublicSettings.mockClear()
     localStorage.clear()
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
@@ -109,6 +113,56 @@ describe('HomeView compact mode', () => {
 
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
     expect(wrapper.find('.terminal-container').exists()).toBe(true)
+  })
+
+  it('places the image and video entry immediately before the playground in both home layouts', () => {
+    const compact = mountHome({ compact_home_enabled: true })
+    const compactLinks = compact.get('[data-testid="compact-home"] nav').element
+    const compactButtons = compactLinks.querySelectorAll('button, a')
+    const compactSsoIndex = Array.from(compactButtons).findIndex(
+      (element) => element.getAttribute('title') === 'nav.imageVideoModels'
+    )
+    expect(compactButtons[compactSsoIndex + 1]?.getAttribute('title')).toBe('nav.playground')
+
+    const standard = mountHome()
+    const standardButtons = standard.element.querySelectorAll('button, a')
+    const standardSsoIndex = Array.from(standardButtons).findIndex(
+      (element) => element.getAttribute('title') === 'nav.imageVideoModels'
+    )
+    expect(standardButtons[standardSsoIndex + 1]?.getAttribute('title')).toBe('nav.playground')
+  })
+
+  it('opens the New API sign-in page for visitors without an active Sub2API session', async () => {
+    const popup = {} as Window
+    vi.spyOn(window, 'open').mockReturnValue(popup)
+    const wrapper = mountHome({ compact_home_enabled: true })
+
+    await wrapper.get('button[title="nav.imageVideoModels"]').trigger('click')
+
+    expect(window.open).toHaveBeenCalledWith('http://localhost:3000/sign-in', '_blank')
+    expect(apiPostMock).not.toHaveBeenCalled()
+  })
+
+  it('sends a one-time ticket to the same-origin New API popup after its ready message', async () => {
+    authStore.isAuthenticated = true
+    const popup = { postMessage: vi.fn(), close: vi.fn() } as unknown as Window
+    vi.spyOn(window, 'open').mockReturnValue(popup)
+    apiPostMock.mockResolvedValue({ data: { ticket: 'signed-one-time-ticket' } })
+    const wrapper = mountHome({ compact_home_enabled: true })
+
+    await wrapper.get('button[title="nav.imageVideoModels"]').trigger('click')
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: window.location.origin,
+      source: popup,
+      data: { type: 'new-api-sso-ready' },
+    }))
+    await flushPromises()
+
+    expect(apiPostMock).toHaveBeenCalledWith('/user/new-api/sso-ticket')
+    expect(popup.postMessage).toHaveBeenCalledWith(
+      { type: 'sub2api-sso-ticket', ticket: 'signed-one-time-ticket' },
+      window.location.origin
+    )
   })
 
   it('links unauthenticated visitors to login', () => {

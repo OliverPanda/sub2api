@@ -182,6 +182,7 @@ export default {
     availableChannels: '可用渠道',
     modelPlaza: '模型广场',
     playground: '模型游乐场',
+    imageVideoModels: '图片视频模型',
     subscriptions: '订阅管理',
     accounts: '账号管理',
     upstreamBalances: '上游余额',
